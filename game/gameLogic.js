@@ -34,7 +34,7 @@ export function spawnIngredient(state, typeId) {
     active: true,
     position: [
       Math.sin(ang) * BENCH_RADIUS,
-      BENCH_HEIGHT + BENCH_THICK + 0.07,
+      BENCH_HEIGHT + BENCH_THICK + 0.12,
       Math.cos(ang) * BENCH_RADIUS,
     ],
     rotation: Math.random() * Math.PI * 2,
@@ -92,7 +92,7 @@ export function dropIngredient(state) {
 
   const newPos = [
     Math.sin(ang) * BENCH_RADIUS,
-    BENCH_HEIGHT + BENCH_THICK + 0.07,
+    BENCH_HEIGHT + BENCH_THICK + 0.12,
     Math.cos(ang) * BENCH_RADIUS,
   ];
 
@@ -205,7 +205,7 @@ export function tickFrame(state) {
     if (ing) {
       const ang = s.camAngle;
       const BENCH_RADIUS = 2.4;
-      const HELD_Y = 0.25;
+      const HELD_Y = 0.35;
       const target = [
         Math.sin(ang) * (BENCH_RADIUS - 0.3),
         HELD_Y,

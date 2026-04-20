@@ -1,9 +1,11 @@
 export const environment = /* glsl */ `
 float sdfBench(vec3 p) {
-  vec3 bp = p - vec3(0.0, BENCH_HEIGHT, 0.0);
-  float ring = sdTorus(bp, vec2(BENCH_RADIUS, BENCH_WIDTH));
-  float top  = sdTorus(bp - vec3(0.0, BENCH_THICK, 0.0), vec2(BENCH_RADIUS, BENCH_WIDTH - 0.05));
-  return opSmoothUnion(ring, top, 0.04);
+  // A flat-topped ring-shaped slab
+  float d_horiz = abs(length(p.xz) - BENCH_RADIUS) - BENCH_WIDTH;
+  // Slab exists from y=0 to y=BENCH_THICK
+  float d_vert = max(p.y - BENCH_THICK, -p.y);
+  float slab = max(d_horiz, d_vert);
+  return slab - 0.01; // Small rounding for aesthetic
 }
 float sdfChopBoard(vec3 lp) { return sdRoundBox(lp, vec3(0.18, 0.012, 0.14), 0.01); }
 float sdfKnife(vec3 lp) {
@@ -35,5 +37,10 @@ float sdfBin(vec3 lp) {
 }
 float sdfPlate(vec3 lp) {
   return opSmoothUnion(sdCylinder(lp, 0.18, 0.01), sdTorus(lp - vec3(0.0, 0.005, 0.0), vec2(0.17, 0.018)), 0.015);
+}
+float sdfBoxStation(vec3 lp) {
+  float outer = sdRoundBox(lp, vec3(0.16, 0.10, 0.16), 0.01);
+  float inner = sdBox(lp - vec3(0.0, 0.02, 0.0), vec3(0.14, 0.10, 0.14));
+  return opSub(outer, inner);
 }
 `;

@@ -17,22 +17,26 @@ vec2 mapScene(vec3 p) {
   if (pole < bestD) { bestD = pole; bestM = MAT_BENCH; }
 
   // Stations
-  for (int i=0; i<4; i++) {
+  for (int i=0; i<STATION_COUNT; i++) {
     float ang = 0.0;
-    if (i == 0) ang = 1.2566;
-    else if (i == 1) ang = 2.5133;
-    else if (i == 2) ang = 3.7699;
-    else if (i == 3) ang = 5.0265;
+    if (i == 0) ang = STATION_ANG_0;
+    else if (i == 1) ang = STATION_ANG_1;
+    else if (i == 2) ang = STATION_ANG_2;
+    else if (i == 3) ang = STATION_ANG_3;
+    else if (i == 4) ang = STATION_ANG_4;
 
     vec3 sc = vec3(sin(ang)*BENCH_RADIUS, BENCH_HEIGHT+BENCH_THICK+0.01, cos(ang)*BENCH_RADIUS);
     vec3 lp = opRotateY(p - sc, -ang + 3.14159);
     float d = MAX_DIST;
-    if (i == 0) { // Chopping Board
+    if (i == 0) { // Ingredient Box
+      d = sdfBoxStation(lp);
+      if (d < bestD) { bestD = d; bestM = MAT_BENCH; }
+    } else if (i == 1) { // Chopping Board
       d = sdfChopBoard(lp);
       if (d < bestD) { bestD = d; bestM = MAT_BOARD; }
       d = sdfKnife(lp - vec3(0.22, 0.02, 0.0));
       if (d < bestD) { bestD = d; bestM = MAT_KNIFE; }
-    } else if (i == 1) { // Stove/Pan
+    } else if (i == 2) { // Stove/Pan
       d = sdfStove(lp - vec3(0.0, -0.02, 0.0));
       if (d < bestD) { bestD = d; bestM = MAT_STOVE; }
       d = sdfPan(lp - vec3(0.0, 0.04, 0.0));
@@ -40,10 +44,10 @@ vec2 mapScene(vec3 p) {
       vec3 spatP = opRotateY(lp - vec3(-0.22, 0.07, 0.0), 0.4);
       d = sdfSpatula(spatP);
       if (d < bestD) { bestD = d; bestM = MAT_SPATULA; }
-    } else if (i == 2) { // Bin
+    } else if (i == 3) { // Bin
       d = sdfBin(lp);
       if (d < bestD) { bestD = d; bestM = MAT_BIN; }
-    } else if (i == 3) { // Plate
+    } else if (i == 4) { // Plate
       d = sdfPlate(lp);
       if (d < bestD) { bestD = d; bestM = MAT_PLATE; }
     }
