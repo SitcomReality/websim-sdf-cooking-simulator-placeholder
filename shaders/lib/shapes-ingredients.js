@@ -39,8 +39,8 @@ float sdfBunBottom(vec3 p, float scale) {
 }
 float sdfBunTop(vec3 p, float scale) {
   float dome = sdEllipsoid(p, vec3(0.14, 0.09, 0.14) * scale);
-  float flat = sdCylinder(p + vec3(0.0, 0.09 * scale, 0.0), 0.14 * scale, 0.02 * scale);
-  float base = opSmoothUnion(dome, flat, 0.03 * scale);
+  float flatPart = sdCylinder(p + vec3(0.0, 0.09 * scale, 0.0), 0.14 * scale, 0.02 * scale);
+  float base = opSmoothUnion(dome, flatPart, 0.03 * scale);
   base += wobble(p, 14.0, 0.004);
   float seed1 = sdSphere(opRotateY(p - vec3(0.05 * scale, 0.085 * scale, 0.02 * scale), 0.5), 0.008 * scale);
   base = opSmoothUnion(base, seed1, 0.005);
