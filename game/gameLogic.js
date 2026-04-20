@@ -1,7 +1,8 @@
 import { stationAngle, isCompatible, STATION_COUNT } from './stations.js';
 
 export function navigateStation(state, direction) {
-  const next = (state.currentStation + direction + STATION_COUNT) % STATION_COUNT;
+  // Invert input direction so left/edge-left moves the camera the opposite way
+  const next = (state.currentStation - direction + STATION_COUNT) % STATION_COUNT;
   const targetAngle = stationAngle(next);
   return {
     ...state,
