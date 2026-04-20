@@ -17,7 +17,12 @@ export class Renderer {
     this.gl = createWebGLContext(canvas);
     
     console.log('[Renderer] Compiling program...');
-    this.prog = createProgram(this.gl, vertexShader, fragmentShader);
+    try {
+      this.prog = createProgram(this.gl, vertexShader, fragmentShader);
+    } catch (e) {
+      console.error('[Renderer] Program creation failed:', e);
+      throw e;
+    }
     
     console.log('[Renderer] Creating full-screen quad...');
     this.buf = createFullscreenQuad(this.gl);

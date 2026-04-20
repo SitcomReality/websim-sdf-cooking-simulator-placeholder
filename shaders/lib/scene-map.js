@@ -1,54 +1,89 @@
 export const sceneMap = /* glsl */ `
-#define INGREDIENT_BLOCK(idx) \\
-    itype = u_ingredients[idx].w; \\
-    if (itype > 0.5) { \\
-      ipos = u_ingredients[idx].xyz; \\
-      float distToCenter = length(p - ipos); \\
-      if (distToCenter < 0.6) { \\
-        cook = u_ingredientExtra[idx].x; rot = u_ingredientExtra[idx].z; scale = max(u_ingredientExtra[idx].w, 0.5); melt = clamp(cook - 0.5, 0.0, 1.0) * 2.0; \\
-        lp = opRotateY(p - ipos, rot); d = MAX_DIST; \\
-        if (itype < 1.5) d = sdfOnion(lp, cook, scale); \\
-        else if (itype < 2.5) d = sdfTomato(lp, cook, scale); \\
-        else if (itype < 3.5) d = sdfPatty(lp, cook, scale); \\
-        else if (itype < 4.5) d = sdfCheese(lp, cook, scale, melt); \\
-        else if (itype < 5.5) d = sdfBunBottom(lp, scale); \\
-        else if (itype < 6.5) d = sdfBunTop(lp, scale); \\
-        if (u_sliceMode > 0.5 && float(idx) != u_heldIngredient) { d = opSmoothSub(d, -(dot(lp, u_slicePlane.xyz) - u_slicePlane.w) + 0.005, 0.008); } \\
-        if (d < bestD) { bestD = max(d, 0.0001); bestM = itype; } \\
-      } \\
-    }
-
 vec2 mapScene(vec3 p) {
-  float bestD = MAX_DIST; float bestM = MAT_FLOOR;
+  float bestD = MAX_DIST; 
+  float bestM = MAT_FLOOR;
+  
+  // Floor & Environment
   float fl = sdPlane(p, vec3(0.0, 1.0, 0.0), 0.22);
   if (fl < bestD) { bestD = fl; bestM = MAT_FLOOR; }
+  
   float wall = opUnion(abs(length(p.xz) - 5.0) - 0.1, sdPlane(p, vec3(0.0,-1.0,0.0), 2.8));
   if (wall < bestD) { bestD = wall; bestM = MAT_WALL; }
-  float bench = sdfBench(p); if (bench < bestD) { bestD = bench; bestM = MAT_BENCH; }
-  float pole = sdCylinder(p, 0.05, 1.5); if (pole < bestD) { bestD = pole; bestM = MAT_BENCH; }
+  
+  float bench = sdfBench(p); 
+  if (bench < bestD) { bestD = bench; bestM = MAT_BENCH; }
+  
+  float pole = sdCylinder(p, 0.05, 1.5); 
+  if (pole < bestD) { bestD = pole; bestM = MAT_BENCH; }
 
-  { float d; vec3 lp; float ang; vec3 sc;
-    ang = 1.2566; sc = vec3(sin(ang)*BENCH_RADIUS, BENCH_HEIGHT+BENCH_THICK+0.01, cos(ang)*BENCH_RADIUS);
-    lp = opRotateY(p - sc, -ang + 3.14159);
-    d = sdfChopBoard(lp); if (d < bestD) { bestD = d; bestM = MAT_BOARD; }
-    d = sdfKnife(lp - vec3(0.22, 0.02, 0.0)); if (d < bestD) { bestD = d; bestM = MAT_KNIFE; }
-    ang = 2.5133; sc = vec3(sin(ang)*BENCH_RADIUS, BENCH_HEIGHT+BENCH_THICK+0.01, cos(ang)*BENCH_RADIUS);
-    lp = opRotateY(p - sc, -ang + 3.14159);
-    d = sdfStove(lp - vec3(0.0, -0.02, 0.0)); if (d < bestD) { bestD = d; bestM = MAT_STOVE; }
-    d = sdfPan(lp - vec3(0.0, 0.04, 0.0)); if (d < bestD) { bestD = d; bestM = MAT_PAN; }
-    { vec3 spatP = opRotateY(lp - vec3(-0.22, 0.07, 0.0), 0.4); d = sdfSpatula(spatP); if (d < bestD) { bestD = d; bestM = MAT_SPATULA; } }
-    ang = 3.7699; sc = vec3(sin(ang)*BENCH_RADIUS, BENCH_HEIGHT+BENCH_THICK+0.01, cos(ang)*BENCH_RADIUS);
-    lp = opRotateY(p - sc, -ang + 3.14159);
-    d = sdfBin(lp); if (d < bestD) { bestD = d; bestM = MAT_BIN; }
-    ang = 5.0265; sc = vec3(sin(ang)*BENCH_RADIUS, BENCH_HEIGHT+BENCH_THICK+0.01, cos(ang)*BENCH_RADIUS);
-    lp = opRotateY(p - sc, -ang + 3.14159);
-    d = sdfPlate(lp); if (d < bestD) { bestD = d; bestM = MAT_PLATE; }
+  // Stations
+  for (int i=0; i<4; i++) {
+    float ang = 0.0;
+    if (i == 0) ang = 1.2566;
+    else if (i == 1) ang = 2.5133;
+    else if (i == 2) ang = 3.7699;
+    else if (i == 3) ang = 5.0265;
+
+    vec3 sc = vec3(sin(ang)*BENCH_RADIUS, BENCH_HEIGHT+BENCH_THICK+0.01, cos(ang)*BENCH_RADIUS);
+    vec3 lp = opRotateY(p - sc, -ang + 3.14159);
+    float d = MAX_DIST;
+    if (i == 0) { // Chopping Board
+      d = sdfChopBoard(lp);
+      if (d < bestD) { bestD = d; bestM = MAT_BOARD; }
+      d = sdfKnife(lp - vec3(0.22, 0.02, 0.0));
+      if (d < bestD) { bestD = d; bestM = MAT_KNIFE; }
+    } else if (i == 1) { // Stove/Pan
+      d = sdfStove(lp - vec3(0.0, -0.02, 0.0));
+      if (d < bestD) { bestD = d; bestM = MAT_STOVE; }
+      d = sdfPan(lp - vec3(0.0, 0.04, 0.0));
+      if (d < bestD) { bestD = d; bestM = MAT_PAN; }
+      vec3 spatP = opRotateY(lp - vec3(-0.22, 0.07, 0.0), 0.4);
+      d = sdfSpatula(spatP);
+      if (d < bestD) { bestD = d; bestM = MAT_SPATULA; }
+    } else if (i == 2) { // Bin
+      d = sdfBin(lp);
+      if (d < bestD) { bestD = d; bestM = MAT_BIN; }
+    } else if (i == 3) { // Plate
+      d = sdfPlate(lp);
+      if (d < bestD) { bestD = d; bestM = MAT_PLATE; }
+    }
   }
 
-  { float itype; vec3 ipos; float cook; float rot; float scale; float melt; vec3 lp; float d; float m;
-    INGREDIENT_BLOCK(0) INGREDIENT_BLOCK(1) INGREDIENT_BLOCK(2) INGREDIENT_BLOCK(3)
-    INGREDIENT_BLOCK(4) INGREDIENT_BLOCK(5) INGREDIENT_BLOCK(6) INGREDIENT_BLOCK(7)
+  // Ingredients Loop
+  for (int i = 0; i < 8; i++) {
+    vec4 ing = u_ingredients[i];
+    float itype = ing.w;
+    if (itype > 0.5) {
+      vec3 ipos = ing.xyz;
+      if (length(p - ipos) < 0.6) {
+        vec4 extra = u_ingredientExtra[i];
+        float cook = extra.x;
+        float rot = extra.z;
+        float scale = max(extra.w, 0.2);
+        float melt = clamp(cook - 0.5, 0.0, 1.0) * 2.0;
+        vec3 lp = opRotateY(p - ipos, rot);
+        float d = MAX_DIST;
+        
+        if (itype < 1.5) d = sdfOnion(lp, cook, scale);
+        else if (itype < 2.5) d = sdfTomato(lp, cook, scale);
+        else if (itype < 3.5) d = sdfPatty(lp, cook, scale);
+        else if (itype < 4.5) d = sdfCheese(lp, cook, scale, melt);
+        else if (itype < 5.5) d = sdfBunBottom(lp, scale);
+        else if (itype < 6.5) d = sdfBunTop(lp, scale);
+        
+        if (u_sliceMode > 0.5 && float(i) != u_heldIngredient) {
+            float slice = (dot(lp, u_slicePlane.xyz) - u_slicePlane.w);
+            d = opSmoothSub(d, -slice + 0.005, 0.008);
+        }
+        
+        if (d < bestD) {
+          bestD = max(d, 0.0001);
+          bestM = itype;
+        }
+      }
+    }
   }
+
   return vec2(bestD, bestM);
 }
 `;

@@ -5,12 +5,12 @@ vec3 calcNormal(vec3 p) {
 }
 float calcAO(vec3 pos, vec3 nor) {
   float occ = 0.0; float sca = 1.0;
-  for (int i = 0; i < 5; i++) {
-    float h = 0.01 + 0.12 * float(i) / 4.0;
+  for (int i = 0; i < 3; i++) {
+    float h = 0.02 + 0.15 * float(i) / 2.0;
     float d = mapScene(pos + h * nor).x;
-    occ += (h - d) * sca; sca *= 0.85;
+    occ += (h - d) * sca; sca *= 0.8;
   }
-  return clamp(1.0 - 3.0 * occ, 0.0, 1.0);
+  return clamp(1.0 - 2.5 * occ, 0.0, 1.0);
 }
 float toonStep(float x) { return (x > 0.75) ? 1.0 : (x > 0.35) ? 0.6 : 0.2; }
 vec3 getMaterialColor(float mat, vec3 p, vec3 nor, float cook, vec3 worldP) {

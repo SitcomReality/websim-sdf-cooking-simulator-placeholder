@@ -65,8 +65,7 @@ void main() {
   vec3 col = getMaterialColor(mat, p - floor(p), nor, cook, p);
   float diff = toonStep(max(dot(nor, normalize(vec3(0.4, 1.0, 0.3))), 0.0));
   float rim = smoothstep(0.3, 0.8, pow(max(dot(nor, normalize(vec3(-0.6, 0.4, -0.8))), 0.0), 3.0));
-  col *= (diff * calcAO(p, nor) + rim * 0.5 + 0.25 * calcAO(p, nor));
-  col = mix(col, mat > 0.5 ? vec3(0.04) : vec3(0.5), detectOutline(p, mat, nor) * 0.85);
+  col *= (diff * calcAO(p, nor) + rim * 0.4 + 0.15);
   col = mix(col, vec3(0.88, 0.86, 0.84), (1.0 - exp(-t * 0.035)) * 0.5);
   gl_FragColor = vec4(pow(clamp(col, 0.0, 1.0), vec3(0.88)), 1.0);
 }
