@@ -9,10 +9,17 @@ import {
 
 export class Renderer {
   constructor(canvas, renderScale = 0.75) {
+    console.log('[Renderer] Constructor called');
     this.canvas = canvas;
     this.renderScale = renderScale;
+    
+    console.log('[Renderer] Creating WebGL context...');
     this.gl = createWebGLContext(canvas);
+    
+    console.log('[Renderer] Compiling program...');
     this.prog = createProgram(this.gl, vertexShader, fragmentShader);
+    
+    console.log('[Renderer] Creating full-screen quad...');
     this.buf = createFullscreenQuad(this.gl);
     const uniformNames = [
       'u_resolution', 'u_time', 'u_camAngle', 'u_station', 'u_stationBlend',
@@ -22,12 +29,15 @@ export class Renderer {
       uniformNames.push(`u_ingredients[${i}]`);
       uniformNames.push(`u_ingredientExtra[${i}]`);
     }
+    console.log('[Renderer] Building uniform cache for', uniformNames.length, 'uniforms...');
     this.uniforms = buildUniformCache(this.gl, this.prog, uniformNames);
 
     this.ingData = new Float32Array(32);
     this.extData = new Float32Array(32);
     this.rafId = 0;
     this.startTime = performance.now();
+    this._firstFrameDrawn = false;
+    console.log('[Renderer] Initialization complete.');
   }
 
   resize() {
@@ -41,6 +51,9 @@ export class Renderer {
   }
 
   drawFrame(state) {
+    if (!this._firstFrameDrawn) {
+      console.log('[Renderer] Drawing very first frame...');
+    }
     const gl = this.gl;
     const t = (performance.now() - this.startTime) / 1000;
 
@@ -95,6 +108,11 @@ export class Renderer {
     }
 
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    if (!this._firstFrameDrawn) {
+      console.log('[Renderer] First frame draw call completed.');
+      this._firstFrameDrawn = true;
+    }
   }
 
   startLoop(getState) {

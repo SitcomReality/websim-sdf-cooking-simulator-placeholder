@@ -32,16 +32,20 @@ class App {
   }
 
   async handleStart(quality) {
+    console.log('[App] Starting handleStart with quality:', quality);
     const scaleMap = { low: 0.45, mid: 0.72, high: 1.0 };
     const renderScale = scaleMap[quality];
 
     try {
+      console.log('[App] Initializing Renderer...');
       this.renderer = new Renderer(this.canvas, renderScale);
+      console.log('[App] Renderer initialized successfully.');
       
       this.state.phase = 'playing';
       this.canvas.style.opacity = '1';
 
       // Create HUD with callbacks
+      console.log('[App] Creating HUD...');
       this.hud = createHUD({
         onNavigate: (dir) => { this.state = GameLogic.navigateStation(this.state, dir); },
         onToggleStove: () => { this.state = GameLogic.toggleStove(this.state); },
@@ -65,9 +69,10 @@ class App {
       });
 
       this.setupInput();
+      console.log('[App] Starting game loop...');
       this.startLoop();
     } catch (err) {
-      console.error(err);
+      console.error('[App] Error during initialization:', err);
       this.showError(err.message);
     }
   }
