@@ -88,10 +88,16 @@ export class Renderer {
 
     this.ingData.fill(0);
     this.extData.fill(0);
-    const ings = state.ingredients;
-    const count = Math.min(ings.length, 8);
+    
+    // Combine regular ingredients and sliced pieces
+    const allIngredients = [...state.ingredients];
+    if (state.slicedPieces && state.slicedPieces.length > 0) {
+      allIngredients.push(...state.slicedPieces);
+    }
+    
+    const count = Math.min(allIngredients.length, 8);
     for (let i = 0; i < count; i++) {
-      const ing = ings[i];
+      const ing = allIngredients[i];
       if (ing && ing.active) {
         const i4 = i * 4;
         this.ingData[i4 + 0] = ing.position[0];

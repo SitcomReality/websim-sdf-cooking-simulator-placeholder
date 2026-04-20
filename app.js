@@ -51,16 +51,9 @@ class App {
         onToggleStove: () => { this.state = GameLogic.toggleStove(this.state); },
         onEnterSliceMode: () => { this.state = GameLogic.enterSliceMode(this.state); },
         onExitSliceMode: () => { this.state = GameLogic.exitSliceMode(this.state); },
-        onPerformSlice: () => {
-          const s = this.state;
-          const target = s.heldIngredientIndex !== -1
-            ? s.heldIngredientIndex
-            : s.ingredients.findIndex(i => i.active && i.stationIndex === 1);
-          if (target !== -1) {
-            this.state = GameLogic.performSlice(s, target);
-          }
-        },
+        onPerformSlice: () => { this.state = GameLogic.performSlice(this.state); },
         onSetSliceAngle: (a) => { this.state = GameLogic.setSliceAngle(this.state, a); },
+        onSetSliceLine: (start, end) => { this.state = GameLogic.setSliceLine(this.state, start, end); },
         onSpawnIngredient: (typeId) => {
           this.state.selectedIngredientType = typeId;
           this.state = GameLogic.spawnIngredient(this.state, typeId);
@@ -139,16 +132,9 @@ class App {
               onToggleStove: () => { this.state = GameLogic.toggleStove(this.state); },
               onEnterSliceMode: () => { this.state = GameLogic.enterSliceMode(this.state); },
               onExitSliceMode: () => { this.state = GameLogic.exitSliceMode(this.state); },
-              onPerformSlice: () => {
-                const s = this.state;
-                const target = s.heldIngredientIndex !== -1
-                  ? s.heldIngredientIndex
-                  : s.ingredients.findIndex(i => i.active && i.stationIndex === 1);
-                if (target !== -1) {
-                  this.state = GameLogic.performSlice(s, target);
-                }
-              },
+              onPerformSlice: () => { this.state = GameLogic.performSlice(this.state); },
               onSetSliceAngle: (a) => { this.state = GameLogic.setSliceAngle(this.state, a); },
+              onSetSliceLine: (start, end) => { this.state = GameLogic.setSliceLine(this.state, start, end); },
               onSpawnIngredient: (typeId) => {
                 this.state.selectedIngredientType = typeId;
                 this.state = GameLogic.spawnIngredient(this.state, typeId);
