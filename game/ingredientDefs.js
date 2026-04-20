@@ -1,9 +1,9 @@
-// Ingredient metadata: display names, emojis, and future-extensible properties.
-// Ingredient type IDs match the shader constants.
+/**
+ * Ingredient metadata: display names, emojis, and properties.
+ * These match the shader constants and logic IDs.
+ */
 
-import { IngredientTypeId } from './types';
-
-export const INGREDIENT_NAMES: Record<number, string> = {
+export const INGREDIENT_NAMES = {
   0: 'Nothing',
   1: 'Onion',
   2: 'Tomato',
@@ -14,7 +14,7 @@ export const INGREDIENT_NAMES: Record<number, string> = {
   7: 'Slice',
 };
 
-export const INGREDIENT_EMOJIS: Record<number, string> = {
+export const INGREDIENT_EMOJIS = {
   0: '',
   1: '🧅',
   2: '🍅',
@@ -25,20 +25,7 @@ export const INGREDIENT_EMOJIS: Record<number, string> = {
   7: '🔪',
 };
 
-// Ingredient properties for future game mechanics
-export interface IngredientDef {
-  typeId: IngredientTypeId;
-  name: string;
-  emoji: string;
-  canSlice: boolean;
-  canCook: boolean;
-  canMelt: boolean;
-  baseScale: number;
-  mass: number;
-  // Future: tags, interactions, sound effects, etc.
-}
-
-export const INGREDIENT_DEFS: Record<IngredientTypeId, IngredientDef> = {
+export const INGREDIENT_DEFS = {
   0: { typeId: 0, name: 'None', emoji: '', canSlice: false, canCook: false, canMelt: false, baseScale: 1, mass: 0 },
   1: { typeId: 1, name: 'Onion', emoji: '🧅', canSlice: true, canCook: true, canMelt: false, baseScale: 1, mass: 0.8 },
   2: { typeId: 2, name: 'Tomato', emoji: '🍅', canSlice: true, canCook: true, canMelt: false, baseScale: 1, mass: 0.7 },

@@ -4,58 +4,30 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>SDF Cooking Simulator — Placeholder</title>
+    <link rel="stylesheet" href="ui/splash/splash-screen.css">
+    <link rel="stylesheet" href="ui/hud/hud.css">
     <style>
-      html,body { height:100%; margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial; background:#1a1008; color:#f5e6d8; }
-      .center { height:100%; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:16px; text-align:center; padding:24px; box-sizing:border-box; }
-      .card { background:rgba(255,255,255,0.04); padding:18px 22px; border-radius:12px; box-shadow:0 6px 24px rgba(0,0,0,0.6); max-width:640px; }
-      .muted { opacity:0.8; font-size:0.95rem; }
-      .cta { margin-top:12px; padding:10px 16px; border-radius:10px; background:#d4750a; color:#fff; border:none; cursor:pointer; font-weight:700; }
-      canvas { width:320px; height:180px; background:transparent; border-radius:8px; box-shadow:0 8px 32px rgba(0,0,0,0.6); }
-      @media (min-width:640px) { canvas { width:480px; height:270px; } }
+      html, body { 
+        height: 100%; 
+        margin: 0; 
+        background: #1a1008; 
+        overflow: hidden; 
+        user-select: none; 
+        touch-action: none; 
+      }
+      #game-canvas { 
+        width: 100%; 
+        height: 100%; 
+        display: block; 
+        image-rendering: pixelated; 
+        opacity: 0; 
+        transition: opacity 0.8s ease; 
+      }
     </style>
   </head>
   <body>
-    <main class="center">
-      <div class="card">
-        <h1 style="margin:0 0 8px 0">SDF Cooking Simulator</h1>
-        <div class="muted">Temporary placeholder index page for the project workspace.</div>
-
-        <div style="margin:18px 0; display:flex; gap:12px; align-items:center; justify-content:center; flex-wrap:wrap;">
-          <canvas id="preview" aria-hidden="true"></canvas>
-          <div style="max-width:260px; text-align:left;">
-            <p style="margin:0 0 8px 0; font-size:0.95rem;">Project structure and source files exist in the repository. The real app is a React + WebGL demo that renders an SDF kitchen scene.</p>
-            <button class="cta" id="noop">Open Project</button>
-          </div>
-        </div>
-
-        <div style="margin-top:8px; font-size:0.82rem; color:#ffe9c8; opacity:0.9;">
-          Note: This is just a placeholder index.html — run the full app via your development environment.
-        </div>
-      </div>
-    </main>
-
-    <script>
-      // lightweight canvas warm-up so the page isn't empty
-      const canvas = document.getElementById('preview');
-      const ctx = canvas.getContext('2d');
-      function draw() {
-        const w = canvas.width = canvas.clientWidth * devicePixelRatio;
-        const h = canvas.height = canvas.clientHeight * devicePixelRatio;
-        ctx.save();
-        ctx.scale(devicePixelRatio, devicePixelRatio);
-        ctx.clearRect(0,0,canvas.clientWidth,canvas.clientHeight);
-        // simple decorative vignette + emoji chef
-        ctx.fillStyle = 'rgba(0,0,0,0.25)';
-        ctx.fillRect(0,0,canvas.clientWidth,canvas.clientHeight);
-        ctx.font = '48px serif';
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#ffd9a8';
-        ctx.fillText('🍳', canvas.clientWidth/2, canvas.clientHeight/2 + 6);
-        ctx.restore();
-      }
-      draw();
-      document.getElementById('noop').addEventListener('click', () => alert('Open the project in your dev environment to run the full app.'));
-    </script>
+    <canvas id="game-canvas"></canvas>
+    <script type="module" src="app.js"></script>
   <script defer src="https://static.cloudflareinsights.com/beacon.min.js/v833ccba57c9e4d2798f2e76cebdd09a11778172276447" integrity="sha512-57MDmcccJXYtNnH+ZiBwzC4jb2rvgVCEokYN+L/nLlmO8rfYT/gIpW2A569iJ/3b+0UEasghjuZH/ma3wIs/EQ==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
 </body>
 </html>
