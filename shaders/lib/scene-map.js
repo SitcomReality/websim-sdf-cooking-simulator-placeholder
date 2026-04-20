@@ -4,7 +4,7 @@ export const sceneMap = /* glsl */ `
     if (itype > 0.5) { \\
       ipos = u_ingredients[idx].xyz; \\
       float distToCenter = length(p - ipos); \\
-      if (distToCenter < 0.5) { \\
+      if (distToCenter < 0.6) { \\
         cook = u_ingredientExtra[idx].x; rot = u_ingredientExtra[idx].z; scale = max(u_ingredientExtra[idx].w, 0.5); melt = clamp(cook - 0.5, 0.0, 1.0) * 2.0; \\
         lp = opRotateY(p - ipos, rot); d = MAX_DIST; \\
         if (itype < 1.5) d = sdfOnion(lp, cook, scale); \\
@@ -14,9 +14,7 @@ export const sceneMap = /* glsl */ `
         else if (itype < 5.5) d = sdfBunBottom(lp, scale); \\
         else if (itype < 6.5) d = sdfBunTop(lp, scale); \\
         if (u_sliceMode > 0.5 && float(idx) != u_heldIngredient) { d = opSmoothSub(d, -(dot(lp, u_slicePlane.xyz) - u_slicePlane.w) + 0.005, 0.008); } \\
-        if (d < bestD) { bestD = d; bestM = itype; } \\
-      } else if (distToCenter - 0.25 < bestD) { \\
-        bestD = distToCenter - 0.25; bestM = itype; \\
+        if (d < bestD) { bestD = max(d, 0.0001); bestM = itype; } \\
       } \\
     }
 
