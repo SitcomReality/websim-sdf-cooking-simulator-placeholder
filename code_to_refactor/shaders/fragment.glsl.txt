@@ -1,0 +1,702 @@
+import { sdfLib } from './sdf.glsl';
+
+export const fragmentShader = /* glsl */ `
+precision mediump float;
+
+uniform vec2  u_resolution;
+uniform float u_time;
+uniform float u_camAngle;      // horizontal rotation around y-axis (radians)
+uniform int   u_station;       // current station index 0-4
+uniform float u_stationBlend;  // 0-1 blend between stations for smooth pan
+
+// ─── Ingredient uniforms ─────────────────────────────────────────────────────
+// Each ingredient: xyz=position, w=type (0=none,1=onion,2=tomato,3=patty,4=cheese,5=bunBottom,6=bunTop,7=slice)
+// Up to 8 ingredients in the scene at once
+uniform vec4  u_ingredients[8];
+uniform vec4  u_ingredientExtra[8]; // extra params: x=cookLevel(0-1), y=sliceT, z=rotation, w=scale
+uniform float u_heldIngredient;    // index of held ingredient (-1 = none)
+uniform float u_heldDist;          // distance ingredient is held in front of camera
+
+// Slice plane for chopping: xyz=normal, w=offset (active when u_sliceMode > 0)
+uniform vec4  u_slicePlane;
+uniform float u_sliceMode;         // 0=none, 1=active
+uniform float u_panHeat;           // 0-1 heat level of frying pan
+
+${sdfLib}
+
+// ─── Material IDs ─────────────────────────────────────────────────────────────
+// Encoded as floats: negative = environment, positive = ingredient
+// We pack material info as: id * 10 + subtype
+#define MAT_FLOOR     -1.0
+#define MAT_BENCH     -2.0
+#define MAT_KNIFE     -3.0
+#define MAT_PAN       -4.0
+#define MAT_STOVE     -5.0
+#define MAT_SPATULA   -6.0
+#define MAT_BOARD     -7.0
+#define MAT_BIN       -8.0
+#define MAT_PLATE     -9.0
+#define MAT_WALL      -10.0
+
+#define MAT_ONION     1.0
+#define MAT_TOMATO    2.0
+#define MAT_PATTY     3.0
+#define MAT_CHEESE    4.0
+#define MAT_BUN_BOT   5.0
+#define MAT_BUN_TOP   6.0
+#define MAT_SLICE     7.0
+
+// ─── Scene constants ──────────────────────────────────────────────────────────
+#define BENCH_RADIUS  2.4
+#define BENCH_HEIGHT  0.0
+#define BENCH_WIDTH   0.38
+#define BENCH_THICK   0.18
+#define INF           1e10
+#define EPS           0.002
+#define MAX_STEPS     80
+#define MAX_DIST      18.0
+
+// ─── Noise helpers ────────────────────────────────────────────────────────────
+float hash(vec3 p) {
+  p = fract(p * 0.3183099 + 0.1);
+  p *= 17.0;
+  return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+
+float noise3(vec3 p) {
+  vec3 i = floor(p);
+  vec3 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(hash(i), hash(i+vec3(1,0,0)), f.x),
+        mix(hash(i+vec3(0,1,0)), hash(i+vec3(1,1,0)), f.x), f.y),
+    mix(mix(hash(i+vec3(0,0,1)), hash(i+vec3(1,0,1)), f.x),
+        mix(hash(i+vec3(0,1,1)), hash(i+vec3(1,1,1)), f.x), f.y), f.z);
+}
+
+// ─── Station angle constants (72 deg apart) ───────────────────────────────────
+#define STATION_COUNT 5
+#define STATION_ANG_0  0.0000
+#define STATION_ANG_1  1.2566
+#define STATION_ANG_2  2.5133
+#define STATION_ANG_3  3.7699
+#define STATION_ANG_4  5.0265
+
+// ─── Camera setup ─────────────────────────────────────────────────────────────
+// Camera orbits the central pole, always looking toward the bench.
+// Arm length ~1.1 units from center, height ~1.3, tilt ~30deg downward.
+struct Camera {
+  vec3 pos;
+  vec3 dir;
+  vec3 right;
+  vec3 up;
+};
+
+Camera getCamera(float angle) {
+  float armLen  = 1.1;
+  float armH    = 1.35;
+  float tiltRad = radians(32.0);
+
+  vec3 armDir = vec3(sin(angle), 0.0, cos(angle));
+  vec3 camPos = armDir * armLen + vec3(0.0, armH, 0.0);
+
+  // Look toward bench, tilted down
+  vec3 lookAt = vec3(armDir.x * BENCH_RADIUS, BENCH_HEIGHT, armDir.z * BENCH_RADIUS);
+  vec3 camDir = normalize(lookAt - camPos);
+
+  // Apply tilt
+  // (already embedded in lookAt calculation)
+  vec3 worldUp = vec3(0.0, 1.0, 0.0);
+  vec3 right = normalize(cross(camDir, worldUp));
+  vec3 up = normalize(cross(right, camDir));
+
+  Camera cam;
+  cam.pos   = camPos;
+  cam.dir   = camDir;
+  cam.right = right;
+  cam.up    = up;
+  return cam;
+}
+
+// ─── Ingredient SDFs ──────────────────────────────────────────────────────────
+
+float sdfOnion(vec3 p, float cook, float scale) {
+  // Oblate spheroid, wobbled for organic shape
+  vec3 r = vec3(0.13, 0.11, 0.13) * scale;
+  float base = sdEllipsoid(p, r);
+  base += wobble(p, 22.0, 0.006) * (1.0 - cook * 0.5);
+  // Slightly flatten when cooked
+  base += cook * 0.01 * p.y;
+  return base;
+}
+
+float sdfTomato(vec3 p, float cook, float scale) {
+  vec3 r = vec3(0.12, 0.105, 0.12) * scale;
+  float base = sdEllipsoid(p, r);
+  // Small dimple on top
+  float dimple = sdSphere(p - vec3(0.0, r.y * 0.85, 0.0), 0.03 * scale);
+  base = opSmoothUnion(base, dimple, 0.02);
+  base += wobble(p, 18.0, 0.004);
+  return base;
+}
+
+float sdfPatty(vec3 p, float cook, float scale) {
+  // Disc/puck shape, shrinks and bulges when cooked
+  float r = (0.12 - cook * 0.01) * scale;
+  float h = (0.03 + cook * 0.008) * scale;
+  float base = sdDisc(p, r, h);
+  // Cooking makes edges curl slightly
+  float edgeDist = length(p.xz) / r;
+  base += wobble(p, 14.0, 0.005 + cook * 0.008);
+  return base;
+}
+
+float sdfCheese(vec3 p, float cook, float scale, float melt) {
+  vec3 half = vec3(0.1, 0.012, 0.1) * scale;
+  float base = sdRoundBox(p, half, 0.005 * scale);
+  // Melting: droops corners downward
+  if (melt > 0.01) {
+    float droop = length(p.xz) / (half.x * 1.2);
+    base -= melt * droop * droop * 0.04 * scale;
+  }
+  return base;
+}
+
+float sdfBunBottom(vec3 p, float scale) {
+  // Flat cylinder with rounded top
+  float cyl = sdCylinder(p, 0.13 * scale, 0.03 * scale);
+  float dome = sdHalfSphere(p - vec3(0.0, 0.03 * scale, 0.0), 0.13 * scale);
+  float base = opSmoothUnion(cyl, dome, 0.03 * scale);
+  base += wobble(p, 16.0, 0.003);
+  return base;
+}
+
+float sdfBunTop(vec3 p, float scale) {
+  float dome = sdEllipsoid(p, vec3(0.14, 0.09, 0.14) * scale);
+  float flat = sdCylinder(p + vec3(0.0, 0.09 * scale, 0.0), 0.14 * scale, 0.02 * scale);
+  float base = opSmoothUnion(dome, flat, 0.03 * scale);
+  base += wobble(p, 14.0, 0.004);
+  // Sesame seeds as bumps on top
+  float seed1 = sdSphere(opRotateY(p - vec3(0.05 * scale, 0.085 * scale, 0.02 * scale), 0.5), 0.008 * scale);
+  float seed2 = sdSphere(opRotateY(p - vec3(-0.04 * scale, 0.09 * scale, 0.05 * scale), 1.2), 0.007 * scale);
+  float seed3 = sdSphere(opRotateY(p - vec3(0.01 * scale, 0.087 * scale, -0.06 * scale), 2.1), 0.008 * scale);
+  float seed4 = sdSphere(opRotateY(p - vec3(-0.06 * scale, 0.083 * scale, -0.03 * scale), 0.3), 0.007 * scale);
+  base = opSmoothUnion(base, seed1, 0.005);
+  base = opSmoothUnion(base, seed2, 0.005);
+  base = opSmoothUnion(base, seed3, 0.005);
+  base = opSmoothUnion(base, seed4, 0.005);
+  return base;
+}
+
+// ─── Environment SDFs ─────────────────────────────────────────────────────────
+
+// Torus-shaped bench ring
+float sdfBench(vec3 p) {
+  // The bench is a fat torus at y=BENCH_HEIGHT
+  vec3 bp = p - vec3(0.0, BENCH_HEIGHT, 0.0);
+  float ring = sdTorus(bp, vec2(BENCH_RADIUS, BENCH_WIDTH));
+  float top  = sdTorus(bp - vec3(0.0, BENCH_THICK, 0.0), vec2(BENCH_RADIUS, BENCH_WIDTH - 0.05));
+  return opSmoothUnion(ring, top, 0.04);
+}
+
+// Chopping board at station 1
+float sdfChopBoard(vec3 localP) {
+  return sdRoundBox(localP, vec3(0.18, 0.012, 0.14), 0.01);
+}
+
+// Knife at station 1
+float sdfKnife(vec3 localP) {
+  float blade = sdBox(localP + vec3(0.0, -0.005, 0.0), vec3(0.14, 0.005, 0.006));
+  float handle = sdRoundBox(localP - vec3(-0.16, 0.0, 0.0), vec3(0.05, 0.012, 0.012), 0.008);
+  return opUnion(blade, handle);
+}
+
+// Frying pan at station 2
+float sdfPan(vec3 localP) {
+  float base = sdCylinder(localP, 0.18, 0.025);
+  float wall = sdCylinder(localP, 0.18, 0.055);
+  float inner = sdCylinder(localP - vec3(0.0, 0.035, 0.0), 0.165, 0.04);
+  float pan = opSub(wall, inner);
+  pan = opUnion(pan, base);
+  float handle = sdCapsule(localP, vec3(0.18, 0.01, 0.0), vec3(0.34, 0.01, 0.0), 0.016);
+  return opUnion(pan, handle);
+}
+
+// Stove heating ring under pan
+float sdfStove(vec3 localP) {
+  float ring = sdTorus(localP - vec3(0.0, -0.03, 0.0), vec2(0.12, 0.025));
+  float base = sdCylinder(localP - vec3(0.0, -0.06, 0.0), 0.22, 0.04);
+  return opSmoothUnion(ring, base, 0.02);
+}
+
+// Spatula
+float sdfSpatula(vec3 localP) {
+  float head = sdRoundBox(localP - vec3(0.0, 0.0, 0.0), vec3(0.08, 0.004, 0.07), 0.005);
+  float handle = sdCapsule(localP, vec3(0.0, 0.0, 0.07), vec3(0.0, 0.02, 0.24), 0.010);
+  return opUnion(head, handle);
+}
+
+// Compost bin at station 3
+float sdfBin(vec3 localP) {
+  float outer = sdCylinder(localP, 0.12, 0.18);
+  float inner = sdCylinder(localP - vec3(0.0, 0.02, 0.0), 0.105, 0.17);
+  float bin = opSub(outer, inner);
+  float lid = sdRoundBox(localP - vec3(0.0, 0.20, 0.0), vec3(0.13, 0.012, 0.13), 0.01);
+  return opUnion(bin, lid);
+}
+
+// Plate at station 4
+float sdfPlate(vec3 localP) {
+  float disc = sdCylinder(localP, 0.18, 0.01);
+  float rim  = sdTorus(localP - vec3(0.0, 0.005, 0.0), vec2(0.17, 0.018));
+  return opSmoothUnion(disc, rim, 0.015);
+}
+
+// ─── Scene map ────────────────────────────────────────────────────────────────
+// Returns vec2(distance, materialId)
+
+vec2 mapScene(vec3 p) {
+  float bestD = MAX_DIST;
+  float bestM = MAT_FLOOR;
+
+  // Floor
+  float floor = sdPlane(p, vec3(0.0, 1.0, 0.0), 0.22);
+  if (floor < bestD) { bestD = floor; bestM = MAT_FLOOR; }
+
+  // Back wall (cylindrical, behind bench)
+  float wallDist = abs(length(p.xz) - 5.0) - 0.1;
+  float wall = opUnion(wallDist, sdPlane(p, vec3(0.0,-1.0,0.0), 2.8));
+  if (wall < bestD) { bestD = wall; bestM = MAT_WALL; }
+
+  // Bench ring
+  float bench = sdfBench(p);
+  if (bench < bestD) { bestD = bench; bestM = MAT_BENCH; }
+
+  // Central pole
+  float pole = sdCylinder(p, 0.05, 1.5);
+  if (pole < bestD) { bestD = pole; bestM = MAT_BENCH; }
+
+  // ── Station objects (unrolled for WebGL1) ────────────────────────────────
+  {
+    float d;
+    vec3 lp;
+    float ang;
+    vec3 sc;
+
+    // Station 0: Ingredient box — just bench surface decoration
+    ang = 0.0; sc = vec3(sin(ang)*BENCH_RADIUS, BENCH_HEIGHT+BENCH_THICK+0.01, cos(ang)*BENCH_RADIUS);
+    // (nothing to render at station 0 beyond bench)
+
+    // Station 1: Chopping board + knife
+    ang = 1.2566; sc = vec3(sin(ang)*BENCH_RADIUS, BENCH_HEIGHT+BENCH_THICK+0.01, cos(ang)*BENCH_RADIUS);
+    lp = opRotateY(p - sc, -ang + 3.14159);
+    d = sdfChopBoard(lp);
+    if (d < bestD) { bestD = d; bestM = MAT_BOARD; }
+    d = sdfKnife(lp - vec3(0.22, 0.02, 0.0));
+    if (d < bestD) { bestD = d; bestM = MAT_KNIFE; }
+
+    // Station 2: Stove + pan + spatula
+    ang = 2.5133; sc = vec3(sin(ang)*BENCH_RADIUS, BENCH_HEIGHT+BENCH_THICK+0.01, cos(ang)*BENCH_RADIUS);
+    lp = opRotateY(p - sc, -ang + 3.14159);
+    d = sdfStove(lp - vec3(0.0, -0.02, 0.0));
+    if (d < bestD) { bestD = d; bestM = MAT_STOVE; }
+    d = sdfPan(lp - vec3(0.0, 0.04, 0.0));
+    if (d < bestD) { bestD = d; bestM = MAT_PAN; }
+    {
+      vec3 spatP = opRotateY(lp - vec3(-0.22, 0.07, 0.0), 0.4);
+      d = sdfSpatula(spatP);
+      if (d < bestD) { bestD = d; bestM = MAT_SPATULA; }
+    }
+
+    // Station 3: Compost bin
+    ang = 3.7699; sc = vec3(sin(ang)*BENCH_RADIUS, BENCH_HEIGHT+BENCH_THICK+0.01, cos(ang)*BENCH_RADIUS);
+    lp = opRotateY(p - sc, -ang + 3.14159);
+    d = sdfBin(lp);
+    if (d < bestD) { bestD = d; bestM = MAT_BIN; }
+
+    // Station 4: Plate
+    ang = 5.0265; sc = vec3(sin(ang)*BENCH_RADIUS, BENCH_HEIGHT+BENCH_THICK+0.01, cos(ang)*BENCH_RADIUS);
+    lp = opRotateY(p - sc, -ang + 3.14159);
+    d = sdfPlate(lp);
+    if (d < bestD) { bestD = d; bestM = MAT_PLATE; }
+  }
+
+  // ── Ingredients (unrolled for WebGL1 compatibility) ─────────────────────
+  // WebGL1 requires loop bounds to be constant expressions; we unroll manually.
+  {
+    float itype; vec3 ipos; float cook; float rot; float scale; float melt; vec3 lp; float d; float m;
+
+    // --- Slot 0 ---
+    itype = u_ingredients[0].w;
+    if (itype > 0.5) {
+      ipos = u_ingredients[0].xyz; cook = u_ingredientExtra[0].x; rot = u_ingredientExtra[0].z; scale = max(u_ingredientExtra[0].w, 0.5); melt = clamp(cook - 0.5, 0.0, 1.0) * 2.0;
+      lp = opRotateY(p - ipos, rot); d = MAX_DIST; m = itype;
+      if (itype > 0.5 && itype < 1.5) d = sdfOnion(lp, cook, scale);
+      else if (itype > 1.5 && itype < 2.5) d = sdfTomato(lp, cook, scale);
+      else if (itype > 2.5 && itype < 3.5) d = sdfPatty(lp, cook, scale);
+      else if (itype > 3.5 && itype < 4.5) d = sdfCheese(lp, cook, scale, melt);
+      else if (itype > 4.5 && itype < 5.5) d = sdfBunBottom(lp, scale);
+      else if (itype > 5.5 && itype < 6.5) d = sdfBunTop(lp, scale);
+      if (u_sliceMode > 0.5 && 0.0 != u_heldIngredient) { float ps = dot(lp, u_slicePlane.xyz) - u_slicePlane.w; d = opSmoothSub(d, -ps + 0.005, 0.008); }
+      if (d < bestD) { bestD = d; bestM = m; }
+    }
+
+    // --- Slot 1 ---
+    itype = u_ingredients[1].w;
+    if (itype > 0.5) {
+      ipos = u_ingredients[1].xyz; cook = u_ingredientExtra[1].x; rot = u_ingredientExtra[1].z; scale = max(u_ingredientExtra[1].w, 0.5); melt = clamp(cook - 0.5, 0.0, 1.0) * 2.0;
+      lp = opRotateY(p - ipos, rot); d = MAX_DIST; m = itype;
+      if (itype > 0.5 && itype < 1.5) d = sdfOnion(lp, cook, scale);
+      else if (itype > 1.5 && itype < 2.5) d = sdfTomato(lp, cook, scale);
+      else if (itype > 2.5 && itype < 3.5) d = sdfPatty(lp, cook, scale);
+      else if (itype > 3.5 && itype < 4.5) d = sdfCheese(lp, cook, scale, melt);
+      else if (itype > 4.5 && itype < 5.5) d = sdfBunBottom(lp, scale);
+      else if (itype > 5.5 && itype < 6.5) d = sdfBunTop(lp, scale);
+      if (u_sliceMode > 0.5 && 1.0 != u_heldIngredient) { float ps = dot(lp, u_slicePlane.xyz) - u_slicePlane.w; d = opSmoothSub(d, -ps + 0.005, 0.008); }
+      if (d < bestD) { bestD = d; bestM = m; }
+    }
+
+    // --- Slot 2 ---
+    itype = u_ingredients[2].w;
+    if (itype > 0.5) {
+      ipos = u_ingredients[2].xyz; cook = u_ingredientExtra[2].x; rot = u_ingredientExtra[2].z; scale = max(u_ingredientExtra[2].w, 0.5); melt = clamp(cook - 0.5, 0.0, 1.0) * 2.0;
+      lp = opRotateY(p - ipos, rot); d = MAX_DIST; m = itype;
+      if (itype > 0.5 && itype < 1.5) d = sdfOnion(lp, cook, scale);
+      else if (itype > 1.5 && itype < 2.5) d = sdfTomato(lp, cook, scale);
+      else if (itype > 2.5 && itype < 3.5) d = sdfPatty(lp, cook, scale);
+      else if (itype > 3.5 && itype < 4.5) d = sdfCheese(lp, cook, scale, melt);
+      else if (itype > 4.5 && itype < 5.5) d = sdfBunBottom(lp, scale);
+      else if (itype > 5.5 && itype < 6.5) d = sdfBunTop(lp, scale);
+      if (u_sliceMode > 0.5 && 2.0 != u_heldIngredient) { float ps = dot(lp, u_slicePlane.xyz) - u_slicePlane.w; d = opSmoothSub(d, -ps + 0.005, 0.008); }
+      if (d < bestD) { bestD = d; bestM = m; }
+    }
+
+    // --- Slot 3 ---
+    itype = u_ingredients[3].w;
+    if (itype > 0.5) {
+      ipos = u_ingredients[3].xyz; cook = u_ingredientExtra[3].x; rot = u_ingredientExtra[3].z; scale = max(u_ingredientExtra[3].w, 0.5); melt = clamp(cook - 0.5, 0.0, 1.0) * 2.0;
+      lp = opRotateY(p - ipos, rot); d = MAX_DIST; m = itype;
+      if (itype > 0.5 && itype < 1.5) d = sdfOnion(lp, cook, scale);
+      else if (itype > 1.5 && itype < 2.5) d = sdfTomato(lp, cook, scale);
+      else if (itype > 2.5 && itype < 3.5) d = sdfPatty(lp, cook, scale);
+      else if (itype > 3.5 && itype < 4.5) d = sdfCheese(lp, cook, scale, melt);
+      else if (itype > 4.5 && itype < 5.5) d = sdfBunBottom(lp, scale);
+      else if (itype > 5.5 && itype < 6.5) d = sdfBunTop(lp, scale);
+      if (u_sliceMode > 0.5 && 3.0 != u_heldIngredient) { float ps = dot(lp, u_slicePlane.xyz) - u_slicePlane.w; d = opSmoothSub(d, -ps + 0.005, 0.008); }
+      if (d < bestD) { bestD = d; bestM = m; }
+    }
+
+    // --- Slot 4 ---
+    itype = u_ingredients[4].w;
+    if (itype > 0.5) {
+      ipos = u_ingredients[4].xyz; cook = u_ingredientExtra[4].x; rot = u_ingredientExtra[4].z; scale = max(u_ingredientExtra[4].w, 0.5); melt = clamp(cook - 0.5, 0.0, 1.0) * 2.0;
+      lp = opRotateY(p - ipos, rot); d = MAX_DIST; m = itype;
+      if (itype > 0.5 && itype < 1.5) d = sdfOnion(lp, cook, scale);
+      else if (itype > 1.5 && itype < 2.5) d = sdfTomato(lp, cook, scale);
+      else if (itype > 2.5 && itype < 3.5) d = sdfPatty(lp, cook, scale);
+      else if (itype > 3.5 && itype < 4.5) d = sdfCheese(lp, cook, scale, melt);
+      else if (itype > 4.5 && itype < 5.5) d = sdfBunBottom(lp, scale);
+      else if (itype > 5.5 && itype < 6.5) d = sdfBunTop(lp, scale);
+      if (u_sliceMode > 0.5 && 4.0 != u_heldIngredient) { float ps = dot(lp, u_slicePlane.xyz) - u_slicePlane.w; d = opSmoothSub(d, -ps + 0.005, 0.008); }
+      if (d < bestD) { bestD = d; bestM = m; }
+    }
+
+    // --- Slot 5 ---
+    itype = u_ingredients[5].w;
+    if (itype > 0.5) {
+      ipos = u_ingredients[5].xyz; cook = u_ingredientExtra[5].x; rot = u_ingredientExtra[5].z; scale = max(u_ingredientExtra[5].w, 0.5); melt = clamp(cook - 0.5, 0.0, 1.0) * 2.0;
+      lp = opRotateY(p - ipos, rot); d = MAX_DIST; m = itype;
+      if (itype > 0.5 && itype < 1.5) d = sdfOnion(lp, cook, scale);
+      else if (itype > 1.5 && itype < 2.5) d = sdfTomato(lp, cook, scale);
+      else if (itype > 2.5 && itype < 3.5) d = sdfPatty(lp, cook, scale);
+      else if (itype > 3.5 && itype < 4.5) d = sdfCheese(lp, cook, scale, melt);
+      else if (itype > 4.5 && itype < 5.5) d = sdfBunBottom(lp, scale);
+      else if (itype > 5.5 && itype < 6.5) d = sdfBunTop(lp, scale);
+      if (u_sliceMode > 0.5 && 5.0 != u_heldIngredient) { float ps = dot(lp, u_slicePlane.xyz) - u_slicePlane.w; d = opSmoothSub(d, -ps + 0.005, 0.008); }
+      if (d < bestD) { bestD = d; bestM = m; }
+    }
+
+    // --- Slot 6 ---
+    itype = u_ingredients[6].w;
+    if (itype > 0.5) {
+      ipos = u_ingredients[6].xyz; cook = u_ingredientExtra[6].x; rot = u_ingredientExtra[6].z; scale = max(u_ingredientExtra[6].w, 0.5); melt = clamp(cook - 0.5, 0.0, 1.0) * 2.0;
+      lp = opRotateY(p - ipos, rot); d = MAX_DIST; m = itype;
+      if (itype > 0.5 && itype < 1.5) d = sdfOnion(lp, cook, scale);
+      else if (itype > 1.5 && itype < 2.5) d = sdfTomato(lp, cook, scale);
+      else if (itype > 2.5 && itype < 3.5) d = sdfPatty(lp, cook, scale);
+      else if (itype > 3.5 && itype < 4.5) d = sdfCheese(lp, cook, scale, melt);
+      else if (itype > 4.5 && itype < 5.5) d = sdfBunBottom(lp, scale);
+      else if (itype > 5.5 && itype < 6.5) d = sdfBunTop(lp, scale);
+      if (u_sliceMode > 0.5 && 6.0 != u_heldIngredient) { float ps = dot(lp, u_slicePlane.xyz) - u_slicePlane.w; d = opSmoothSub(d, -ps + 0.005, 0.008); }
+      if (d < bestD) { bestD = d; bestM = m; }
+    }
+
+    // --- Slot 7 ---
+    itype = u_ingredients[7].w;
+    if (itype > 0.5) {
+      ipos = u_ingredients[7].xyz; cook = u_ingredientExtra[7].x; rot = u_ingredientExtra[7].z; scale = max(u_ingredientExtra[7].w, 0.5); melt = clamp(cook - 0.5, 0.0, 1.0) * 2.0;
+      lp = opRotateY(p - ipos, rot); d = MAX_DIST; m = itype;
+      if (itype > 0.5 && itype < 1.5) d = sdfOnion(lp, cook, scale);
+      else if (itype > 1.5 && itype < 2.5) d = sdfTomato(lp, cook, scale);
+      else if (itype > 2.5 && itype < 3.5) d = sdfPatty(lp, cook, scale);
+      else if (itype > 3.5 && itype < 4.5) d = sdfCheese(lp, cook, scale, melt);
+      else if (itype > 4.5 && itype < 5.5) d = sdfBunBottom(lp, scale);
+      else if (itype > 5.5 && itype < 6.5) d = sdfBunTop(lp, scale);
+      if (u_sliceMode > 0.5 && 7.0 != u_heldIngredient) { float ps = dot(lp, u_slicePlane.xyz) - u_slicePlane.w; d = opSmoothSub(d, -ps + 0.005, 0.008); }
+      if (d < bestD) { bestD = d; bestM = m; }
+    }
+  }
+
+  return vec2(bestD, bestM);
+}
+
+// ─── Normal estimation (tetrahedron technique, 4 samples) ────────────────────
+vec3 calcNormal(vec3 p) {
+  const vec2 e = vec2(1.0, -1.0) * 0.0035;
+  return normalize(
+    e.xyy * mapScene(p + e.xyy).x +
+    e.yyx * mapScene(p + e.yyx).x +
+    e.yxy * mapScene(p + e.yxy).x +
+    e.xxx * mapScene(p + e.xxx).x
+  );
+}
+
+// ─── Cheap AO (5-tap, marches along normal) ───────────────────────────────────
+float calcAO(vec3 pos, vec3 nor) {
+  float occ = 0.0;
+  float sca  = 1.0;
+  for (int i = 0; i < 5; i++) {
+    float h = 0.01 + 0.12 * float(i) / 4.0;
+    float d = mapScene(pos + h * nor).x;
+    occ += (h - d) * sca;
+    sca *= 0.85;
+  }
+  return clamp(1.0 - 3.0 * occ, 0.0, 1.0);
+}
+
+// ─── Cel / toon shading step function ────────────────────────────────────────
+float toonStep(float x) {
+  // 3 discrete bands for that cartoon look
+  if (x > 0.75) return 1.0;
+  if (x > 0.35) return 0.6;
+  return 0.2;
+}
+
+// ─── Material coloring ────────────────────────────────────────────────────────
+vec3 getMaterialColor(float mat, vec3 p, vec3 nor, float cook, vec3 worldP) {
+  // ── Environment (desaturated, pastel) ──────────────────────────────────────
+  if (mat < -0.5 && mat > -1.5) { // floor
+    // Subtle checker
+    float cx = mod(floor(worldP.x * 4.0) + floor(worldP.z * 4.0), 2.0);
+    vec3 col = mix(vec3(0.88, 0.86, 0.84), vec3(0.82, 0.80, 0.78), cx);
+    return col;
+  }
+  if (mat < -1.5 && mat > -2.5) { // bench
+    return vec3(0.78, 0.74, 0.70);
+  }
+  if (mat < -2.5 && mat > -3.5) { // knife
+    return vec3(0.80, 0.80, 0.82);
+  }
+  if (mat < -3.5 && mat > -4.5) { // pan
+    float heat = u_panHeat;
+    vec3 base = vec3(0.25, 0.25, 0.28);
+    vec3 hot  = mix(base, vec3(0.60, 0.18, 0.08), heat * 0.6);
+    return hot;
+  }
+  if (mat < -4.5 && mat > -5.5) { // stove
+    float heat = u_panHeat;
+    vec3 col = mix(vec3(0.20, 0.20, 0.22), vec3(0.85, 0.30, 0.02), heat);
+    // Hot coil glow
+    col += heat * 0.4 * vec3(1.0, 0.4, 0.05) * (0.5 + 0.5 * sin(u_time * 4.0 + worldP.x * 20.0));
+    return col;
+  }
+  if (mat < -5.5 && mat > -6.5) { // spatula
+    return vec3(0.74, 0.60, 0.44);
+  }
+  if (mat < -6.5 && mat > -7.5) { // board
+    // Wood grain
+    float grain = noise3(worldP * vec3(40.0, 1.0, 8.0)) * 0.12;
+    return vec3(0.78 + grain, 0.64 + grain * 0.5, 0.46 + grain * 0.3);
+  }
+  if (mat < -7.5 && mat > -8.5) { // bin
+    return vec3(0.42, 0.65, 0.44);
+  }
+  if (mat < -8.5 && mat > -9.5) { // plate
+    return vec3(0.94, 0.93, 0.91);
+  }
+  if (mat < -9.5) { // wall
+    return vec3(0.86, 0.84, 0.82);
+  }
+
+  // ── Ingredients (saturated) ───────────────────────────────────────────────
+  // Onion: purple/yellow depending on cook
+  if (mat > 0.5 && mat < 1.5) {
+    vec3 raw    = mix(vec3(0.65, 0.25, 0.55), vec3(0.85, 0.80, 0.20), clamp(cook * 3.0, 0.0, 1.0));
+    // Inner layers subtle
+    float layer = sin(length(p) * 90.0) * 0.06;
+    return clamp(raw + layer, 0.0, 1.0);
+  }
+  // Tomato: red
+  if (mat > 1.5 && mat < 2.5) {
+    vec3 raw = vec3(0.92, 0.18, 0.12);
+    vec3 cooked = vec3(0.75, 0.20, 0.10);
+    float blush = 0.5 + 0.5 * sin(p.x * 30.0 + p.z * 22.0);
+    return mix(raw, cooked, cook * 0.7) + vec3(blush * 0.05, 0.0, 0.0);
+  }
+  // Patty: brown gradient
+  if (mat > 2.5 && mat < 3.5) {
+    vec3 raw    = vec3(0.65, 0.35, 0.20);
+    vec3 cooked = vec3(0.30, 0.14, 0.06);
+    float edge  = clamp(length(p.xz) * 7.0, 0.0, 1.0); // edges cook faster
+    float c     = clamp(cook + edge * cook * 0.4, 0.0, 1.0);
+    return mix(raw, cooked, c);
+  }
+  // Cheese: yellow
+  if (mat > 3.5 && mat < 4.5) {
+    vec3 base = vec3(0.98, 0.85, 0.12);
+    base = mix(base, vec3(0.85, 0.65, 0.10), cook * 0.3);
+    return base;
+  }
+  // Bun bottom
+  if (mat > 4.5 && mat < 5.5) {
+    vec3 base = vec3(0.88, 0.68, 0.32);
+    // Bottom darker (bottom of pan)
+    float bottom = clamp(-p.y * 6.0 + 0.3, 0.0, 1.0);
+    return mix(base, base * 0.6, bottom);
+  }
+  // Bun top
+  if (mat > 5.5 && mat < 6.5) {
+    vec3 base = vec3(0.90, 0.70, 0.30);
+    float top = clamp(p.y * 6.0, 0.0, 1.0);
+    return mix(base * 0.8, base, top);
+  }
+
+  return vec3(0.8, 0.8, 0.8);
+}
+
+// ─── Outline detection ────────────────────────────────────────────────────────
+// Secondary raymarch at slightly different angle to detect silhouette edges.
+// We detect edges by comparing material IDs at slightly offset positions.
+float detectOutline(vec3 p, float mat, vec3 nor) {
+  // Normal discontinuity → outline
+  // We sample normals at tiny offsets perpendicular to view and check divergence
+  vec3 eps1 = vec3(0.004, 0.0, 0.0);
+  vec3 eps2 = vec3(0.0, 0.0, 0.004);
+  vec3 n1 = calcNormal(p + eps1);
+  vec3 n2 = calcNormal(p + eps2);
+  float edge = 1.0 - min(dot(nor, n1), dot(nor, n2));
+  return smoothstep(0.2, 0.7, edge);
+}
+
+// ─── Main raymarching loop ─────────────────────────────────────────────────────
+void main() {
+  vec2 uv = (gl_FragCoord.xy - 0.5 * u_resolution) / u_resolution.y;
+
+  // Effective camera angle with smooth station blend
+  float camA = u_camAngle;
+  Camera cam = getCamera(camA);
+
+  // Ray direction (simple perspective)
+  float fov = 0.85; // ~50 deg effective FOV
+  vec3 rd = normalize(cam.dir + fov * uv.x * cam.right + fov * uv.y * cam.up);
+  vec3 ro = cam.pos;
+
+  // ── Raymarch ───────────────────────────────────────────────────────────────
+  float t = 0.0;
+  float mat = MAT_FLOOR;
+  bool hit = false;
+
+  for (int i = 0; i < MAX_STEPS; i++) {
+    vec3 p = ro + rd * t;
+    vec2 res = mapScene(p);
+    if (res.x < EPS * (1.0 + t * 0.2)) {
+      mat = res.y;
+      hit = true;
+      break;
+    }
+    if (t > MAX_DIST) break;
+    t += res.x * 0.85; // slight under-relaxation for stability
+  }
+
+  if (!hit) {
+    // Sky gradient
+    vec3 sky = mix(vec3(0.62, 0.78, 0.92), vec3(0.94, 0.90, 0.86), clamp(uv.y + 0.5, 0.0, 1.0));
+    // Slight vignette
+    sky -= 0.08 * (1.0 - smoothstep(0.0, 0.8, length(uv * vec2(0.6, 1.0))));
+    gl_FragColor = vec4(sky, 1.0);
+    return;
+  }
+
+  vec3 p   = ro + rd * t;
+  vec3 nor = calcNormal(p);
+
+  // ── Lighting ───────────────────────────────────────────────────────────────
+  // Key light (warm, upper-left overhead)
+  vec3 lightDir = normalize(vec3(0.4, 1.0, 0.3));
+  float diff     = max(dot(nor, lightDir), 0.0);
+  float celDiff  = toonStep(diff);
+
+  // Rim light (cool, from right/back)
+  vec3 rimDir  = normalize(vec3(-0.6, 0.4, -0.8));
+  float rim    = pow(max(dot(nor, rimDir), 0.0), 3.0);
+  float celRim = smoothstep(0.3, 0.8, rim) * 0.5;
+
+  // AO
+  float ao = calcAO(p, nor);
+
+  // Specular (blinn-phong, one step)
+  vec3  h    = normalize(lightDir - rd);
+  float spec = pow(max(dot(nor, h), 0.0), 32.0);
+  float celSpec = step(0.6, spec) * 0.5;
+
+  // Combined light value
+  float light = celDiff * ao + celRim + 0.25 * ao; // ambient
+
+  // ── Material color ─────────────────────────────────────────────────────────
+  // Find cook level for nearest ingredient slot matching material type
+  float cookLevel = 0.0;
+  if (mat > 0.5) {
+    if (abs(u_ingredients[0].w - mat) < 0.5) cookLevel = u_ingredientExtra[0].x;
+    else if (abs(u_ingredients[1].w - mat) < 0.5) cookLevel = u_ingredientExtra[1].x;
+    else if (abs(u_ingredients[2].w - mat) < 0.5) cookLevel = u_ingredientExtra[2].x;
+    else if (abs(u_ingredients[3].w - mat) < 0.5) cookLevel = u_ingredientExtra[3].x;
+    else if (abs(u_ingredients[4].w - mat) < 0.5) cookLevel = u_ingredientExtra[4].x;
+    else if (abs(u_ingredients[5].w - mat) < 0.5) cookLevel = u_ingredientExtra[5].x;
+    else if (abs(u_ingredients[6].w - mat) < 0.5) cookLevel = u_ingredientExtra[6].x;
+    else if (abs(u_ingredients[7].w - mat) < 0.5) cookLevel = u_ingredientExtra[7].x;
+  }
+
+  vec3 col = getMaterialColor(mat, p - floor(p), nor, cookLevel, p);
+
+  // Apply lighting
+  col *= light;
+  col += celSpec * 0.4 * vec3(1.0, 0.98, 0.90);
+
+  // Warm tint from stove/heat
+  if (u_panHeat > 0.1) {
+    vec3 stovePosW = vec3(sin(STATION_ANG_2) * BENCH_RADIUS, BENCH_HEIGHT, cos(STATION_ANG_2) * BENCH_RADIUS);
+    float stoveDist = length(p.xz - stovePosW.xz);
+    col += u_panHeat * 0.15 * vec3(1.0, 0.35, 0.0) * smoothstep(0.6, 0.0, stoveDist);
+  }
+
+  // ── Outline ────────────────────────────────────────────────────────────────
+  float outline = detectOutline(p, mat, nor);
+  vec3 outlineCol = mat > 0.5
+    ? vec3(0.04, 0.04, 0.06)   // ingredients: dark black
+    : vec3(0.50, 0.48, 0.46);  // environment: grey
+  col = mix(col, outlineCol, outline * 0.85);
+
+  // ── Depth fog ──────────────────────────────────────────────────────────────
+  float fog = 1.0 - exp(-t * 0.035);
+  col = mix(col, vec3(0.88, 0.86, 0.84), fog * 0.5);
+
+  // ── Vignette ──────────────────────────────────────────────────────────────
+  float vig = 1.0 - smoothstep(0.5, 1.2, length(uv * vec2(0.9, 1.1)));
+  col *= mix(0.75, 1.0, vig);
+
+  // ── Gamma ──────────────────────────────────────────────────────────────────
+  col = pow(clamp(col, 0.0, 1.0), vec3(0.88)); // slight gamma lift for cartoon pop
+
+  gl_FragColor = vec4(col, 1.0);
+}
+`;

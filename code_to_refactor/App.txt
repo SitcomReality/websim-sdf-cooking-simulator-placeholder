@@ -1,0 +1,286 @@
+// Where Did All The Cheese Go? — main application entry point.
+// Manages the transition from splash screen to active game,
+// initialises WebGL renderer, drives the game loop, and wires up input.
+
+import { useEffect, useRef, useCallback, useState } from 'react';
+import { SplashScreen } from './ui/SplashScreen';
+import { HUD } from './ui/HUD';
+import { Renderer } from './engine/renderer';
+import { GameState, createInitialState } from './game/state';
+import {
+  navigateStation,
+  tickFrame,
+  spawnIngredient,
+  pickupIngredient,
+  dropIngredient,
+  enterSliceMode,
+  exitSliceMode,
+  setSliceAngle,
+  performSlice,
+  toggleStove,
+} from './game/gameLogic';
+import { IngredientTypeId } from './game/types';
+
+// ─── Edge-click safe zone: clicking within this margin navigates instead of picking up ───
+const EDGE_ZONE_PX = 72;
+
+export default function App() {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const rendererRef = useRef<Renderer | null>(null);
+  const stateRef = useRef<GameState>(createInitialState());
+  const rafRef = useRef<number>(0);
+
+  // React state only for HUD re-renders (not every frame)
+  const [hudState, setHudState] = useState<GameState>(stateRef.current);
+  const [phase, setPhase] = useState<'splash' | 'playing'>('splash');
+  const [rendererError, setRendererError] = useState<string | null>(null);
+
+  // Sync HUD roughly 30fps — avoids React overhead at 60+fps
+  const hudSyncRef = useRef(0);
+
+  // ── Game loop ──────────────────────────────────────────────────────────────
+  const startLoop = useCallback((renderer: Renderer) => {
+    const loop = () => {
+      // Tick game logic
+      stateRef.current = tickFrame(stateRef.current);
+
+      // Draw frame
+      renderer.drawFrame(stateRef.current);
+
+      // Sync HUD at ~30fps
+      hudSyncRef.current++;
+      if (hudSyncRef.current % 2 === 0) {
+        setHudState({ ...stateRef.current });
+      }
+
+      rafRef.current = requestAnimationFrame(loop);
+    };
+    rafRef.current = requestAnimationFrame(loop);
+  }, []);
+
+  // ── Start game (called from splash) ───────────────────────────────────────
+  const handleStart = useCallback(async (quality: 'low' | 'mid' | 'high') => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const scaleMap = { low: 0.45, mid: 0.72, high: 1.0 };
+    const renderScale = scaleMap[quality];
+
+    try {
+      const renderer = new Renderer(canvas, renderScale);
+      rendererRef.current = renderer;
+
+      // Transition to playing
+      stateRef.current = { ...stateRef.current, phase: 'playing' };
+      setPhase('playing');
+
+      startLoop(renderer);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setRendererError(msg);
+    }
+  }, [startLoop]);
+
+  // ── Keyboard input ────────────────────────────────────────────────────────
+  useEffect(() => {
+    const handleKey = (e: KeyboardEvent) => {
+      if (phase !== 'playing') return;
+      const s = stateRef.current;
+      if (e.key === 'a' || e.key === 'A' || e.key === 'ArrowLeft') {
+        stateRef.current = navigateStation(s, -1);
+      }
+      if (e.key === 'd' || e.key === 'D' || e.key === 'ArrowRight') {
+        stateRef.current = navigateStation(s, 1);
+      }
+      if (e.key === 'Escape') {
+        if (stateRef.current.sliceMode) {
+          stateRef.current = exitSliceMode(stateRef.current);
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [phase]);
+
+  // ── Mouse / touch input ───────────────────────────────────────────────────
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || phase !== 'playing') return;
+
+    const handleClick = (e: MouseEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const w = rect.width;
+
+      // Edge zones → navigate (NOT pickup, avoids accidental drops)
+      if (x < EDGE_ZONE_PX) {
+        stateRef.current = navigateStation(stateRef.current, -1);
+        return;
+      }
+      if (x > w - EDGE_ZONE_PX) {
+        stateRef.current = navigateStation(stateRef.current, 1);
+        return;
+      }
+
+      // Centre click → pick up nearest ingredient at current station, or drop held one
+      const s = stateRef.current;
+      if (s.heldIngredientIndex !== -1) {
+        // Drop held ingredient at current station
+        stateRef.current = dropIngredient(s);
+      } else {
+        // Try to pick up an ingredient at the current station
+        const stationIdx = s.currentStation;
+        const ing = s.ingredients.find(
+          (i, idx) => i.active && i.stationIndex === stationIdx && idx < 8
+        );
+        if (ing) {
+          const idx = s.ingredients.indexOf(ing);
+          stateRef.current = pickupIngredient(s, idx);
+        }
+      }
+    };
+
+    canvas.addEventListener('click', handleClick);
+    return () => canvas.removeEventListener('click', handleClick);
+  }, [phase]);
+
+  // ── Cleanup ───────────────────────────────────────────────────────────────
+  useEffect(() => {
+    return () => {
+      cancelAnimationFrame(rafRef.current);
+      rendererRef.current?.dispose();
+    };
+  }, []);
+
+  // ── HUD callbacks ─────────────────────────────────────────────────────────
+  const handleNavigate = useCallback((dir: -1 | 1) => {
+    stateRef.current = navigateStation(stateRef.current, dir);
+  }, []);
+
+  const handleToggleStove = useCallback(() => {
+    stateRef.current = toggleStove(stateRef.current);
+  }, []);
+
+  const handleEnterSliceMode = useCallback(() => {
+    stateRef.current = enterSliceMode(stateRef.current);
+  }, []);
+
+  const handleExitSliceMode = useCallback(() => {
+    stateRef.current = exitSliceMode(stateRef.current);
+  }, []);
+
+  const handlePerformSlice = useCallback(() => {
+    const s = stateRef.current;
+    // Slice the held ingredient (or nearest at chopping board)
+    const target = s.heldIngredientIndex !== -1
+      ? s.heldIngredientIndex
+      : s.ingredients.findIndex(i => i.active && i.stationIndex === 1);
+    if (target !== -1) {
+      stateRef.current = performSlice(s, target);
+    }
+  }, []);
+
+  const handleSetSliceAngle = useCallback((a: number) => {
+    stateRef.current = setSliceAngle(stateRef.current, a);
+  }, []);
+
+  const handleSpawnIngredient = useCallback((typeId: number) => {
+    stateRef.current = spawnIngredient(
+      { ...stateRef.current, selectedIngredientType: typeId as IngredientTypeId },
+      typeId as IngredientTypeId
+    );
+  }, []);
+
+  const handleDropIngredient = useCallback(() => {
+    stateRef.current = dropIngredient(stateRef.current);
+  }, []);
+
+  // ─────────────────────────────────────────────────────────────────────────
+  return (
+    <div
+      className="fixed inset-0 overflow-hidden"
+      style={{ background: '#1a1008', touchAction: 'none' }}
+    >
+      {/* WebGL canvas — always mounted, hidden during splash */}
+      <canvas
+        ref={canvasRef}
+        style={{
+          width: '100%',
+          height: '100%',
+          display: 'block',
+          imageRendering: 'pixelated', // crisp upscaling at low render scales
+          opacity: phase === 'playing' ? 1 : 0,
+          transition: 'opacity 0.8s ease',
+        }}
+      />
+
+      {/* WebGL error fallback */}
+      {rendererError && (
+        <div
+          className="fixed inset-0 flex flex-col items-center justify-center text-center p-8"
+          style={{ background: '#1a1008', color: '#f5c070' }}
+        >
+          <div style={{ fontSize: '3rem', marginBottom: 16 }}>⚠️</div>
+          <h2 style={{ fontSize: '1.4rem', fontWeight: 700, marginBottom: 8 }}>
+            Renderer failed to initialize
+          </h2>
+          <p style={{ opacity: 0.7, fontSize: '0.85rem', maxWidth: 400 }}>
+            Your browser may not support WebGL, or there was a shader compilation
+            error. Try a different browser or device.
+          </p>
+          <pre
+            style={{
+              marginTop: 16,
+              background: 'rgba(255,255,255,0.05)',
+              borderRadius: 8,
+              padding: 12,
+              fontSize: '0.7rem',
+              color: '#f87',
+              maxWidth: 500,
+              textAlign: 'left',
+              overflow: 'auto',
+              maxHeight: 200,
+            }}
+          >
+            {rendererError}
+          </pre>
+          <button
+            onClick={() => setRendererError(null)}
+            style={{
+              marginTop: 16,
+              padding: '10px 24px',
+              borderRadius: 999,
+              background: '#d4750a',
+              color: '#fff',
+              border: 'none',
+              cursor: 'pointer',
+              fontWeight: 700,
+            }}
+          >
+            Go Back
+          </button>
+        </div>
+      )}
+
+      {/* Splash screen overlay */}
+      {phase === 'splash' && !rendererError && (
+        <SplashScreen onStart={handleStart} />
+      )}
+
+      {/* HUD (only when playing) */}
+      {phase === 'playing' && !rendererError && (
+        <HUD
+          state={hudState}
+          onNavigate={handleNavigate}
+          onToggleStove={handleToggleStove}
+          onEnterSliceMode={handleEnterSliceMode}
+          onExitSliceMode={handleExitSliceMode}
+          onPerformSlice={handlePerformSlice}
+          onSetSliceAngle={handleSetSliceAngle}
+          onSpawnIngredient={handleSpawnIngredient}
+          onDropIngredient={handleDropIngredient}
+        />
+      )}
+    </div>
+  );
+}

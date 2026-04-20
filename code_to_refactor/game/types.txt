@@ -1,0 +1,52 @@
+// Core data types for the cooking sim.
+// Designed to be extensible for future ingredients, station types, and mechanics.
+
+export type IngredientTypeId =
+  | 0   // none/empty
+  | 1   // onion
+  | 2   // tomato
+  | 3   // patty
+  | 4   // cheese
+  | 5   // bun bottom
+  | 6   // bun top
+  | 7;  // slice (generic)
+
+export interface Ingredient {
+  id: string;           // unique ID
+  typeId: IngredientTypeId;
+  active: boolean;      // false = removed from scene
+  position: [number, number, number];
+  rotation: number;     // Y-axis rotation (radians)
+  scale: number;        // 1.0 = normal
+  cookLevel: number;    // 0.0 = raw, 1.0 = fully cooked (or burned)
+  sliceT: number;       // slice position parameter (0-1) — for future slicing
+  stationIndex: number; // which station it's currently at (-1 = held)
+  mass: number;         // affects physics interactions
+}
+
+export type StationId = 0 | 1 | 2 | 3 | 4;
+// 0 = ingredient box
+// 1 = chopping board
+// 2 = frying pan / stove
+// 3 = compost bin
+// 4 = plating area
+
+export interface Station {
+  id: StationId;
+  name: string;
+  emoji: string;
+  angle: number;  // radians on the bench ring
+  description: string;
+  maxIngredients: number;
+  compatibleTypes: IngredientTypeId[];
+}
+
+export type GamePhase =
+  | 'splash'       // title / new game screen
+  | 'playing'      // active cooking
+  | 'paused';
+
+export type InteractionMode =
+  | 'normal'
+  | 'slicing'    // knife mode: player angles a slice line
+  | 'flipping';  // spatula mode: flip contents of pan
