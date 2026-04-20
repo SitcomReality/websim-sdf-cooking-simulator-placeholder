@@ -2,16 +2,22 @@ export const sceneMap = /* glsl */ `
 #define INGREDIENT_BLOCK(idx) \\
     itype = u_ingredients[idx].w; \\
     if (itype > 0.5) { \\
-      ipos = u_ingredients[idx].xyz; cook = u_ingredientExtra[idx].x; rot = u_ingredientExtra[idx].z; scale = max(u_ingredientExtra[idx].w, 0.5); melt = clamp(cook - 0.5, 0.0, 1.0) * 2.0; \\
-      lp = opRotateY(p - ipos, rot); d = MAX_DIST; m = itype; \\
-      if (itype < 1.5) d = sdfOnion(lp, cook, scale); \\
-      else if (itype < 2.5) d = sdfTomato(lp, cook, scale); \\
-      else if (itype < 3.5) d = sdfPatty(lp, cook, scale); \\
-      else if (itype < 4.5) d = sdfCheese(lp, cook, scale, melt); \\
-      else if (itype < 5.5) d = sdfBunBottom(lp, scale); \\
-      else if (itype < 6.5) d = sdfBunTop(lp, scale); \\
-      if (u_sliceMode > 0.5 && float(idx) != u_heldIngredient) { d = opSmoothSub(d, -(dot(lp, u_slicePlane.xyz) - u_slicePlane.w) + 0.005, 0.008); } \\
-      if (d < bestD) { bestD = d; bestM = m; } \\
+      ipos = u_ingredients[idx].xyz; \\
+      float distToCenter = length(p - ipos); \\
+      if (distToCenter < 0.5) { \\
+        cook = u_ingredientExtra[idx].x; rot = u_ingredientExtra[idx].z; scale = max(u_ingredientExtra[idx].w, 0.5); melt = clamp(cook - 0.5, 0.0, 1.0) * 2.0; \\
+        lp = opRotateY(p - ipos, rot); d = MAX_DIST; \\
+        if (itype < 1.5) d = sdfOnion(lp, cook, scale); \\
+        else if (itype < 2.5) d = sdfTomato(lp, cook, scale); \\
+        else if (itype < 3.5) d = sdfPatty(lp, cook, scale); \\
+        else if (itype < 4.5) d = sdfCheese(lp, cook, scale, melt); \\
+        else if (itype < 5.5) d = sdfBunBottom(lp, scale); \\
+        else if (itype < 6.5) d = sdfBunTop(lp, scale); \\
+        if (u_sliceMode > 0.5 && float(idx) != u_heldIngredient) { d = opSmoothSub(d, -(dot(lp, u_slicePlane.xyz) - u_slicePlane.w) + 0.005, 0.008); } \\
+        if (d < bestD) { bestD = d; bestM = itype; } \\
+      } else if (distToCenter - 0.25 < bestD) { \\
+        bestD = distToCenter - 0.25; bestM = itype; \\
+      } \\
     }
 
 vec2 mapScene(vec3 p) {

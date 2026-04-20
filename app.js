@@ -21,6 +21,7 @@ class App {
     this.hud = null;
     this.rafId = null;
     this.hudSyncCounter = 0;
+    this.lastStateKey = "";
 
     this.init();
   }
@@ -121,34 +122,38 @@ class App {
       this.renderer.drawFrame(this.state);
 
       this.hudSyncCounter++;
-      if (this.hudSyncCounter % 2 === 0) {
-        updateHUD(
-          this.hud, 
-          this.state, 
-          {
-            onNavigate: (dir) => { this.state = GameLogic.navigateStation(this.state, dir); },
-            onToggleStove: () => { this.state = GameLogic.toggleStove(this.state); },
-            onEnterSliceMode: () => { this.state = GameLogic.enterSliceMode(this.state); },
-            onExitSliceMode: () => { this.state = GameLogic.exitSliceMode(this.state); },
-            onPerformSlice: () => {
-              const s = this.state;
-              const target = s.heldIngredientIndex !== -1
-                ? s.heldIngredientIndex
-                : s.ingredients.findIndex(i => i.active && i.stationIndex === 1);
-              if (target !== -1) {
-                this.state = GameLogic.performSlice(s, target);
-              }
-            },
-            onSetSliceAngle: (a) => { this.state = GameLogic.setSliceAngle(this.state, a); },
-            onSpawnIngredient: (typeId) => {
-              this.state.selectedIngredientType = typeId;
-              this.state = GameLogic.spawnIngredient(this.state, typeId);
-            },
-            onDropIngredient: () => { this.state = GameLogic.dropIngredient(this.state); }
-          }, 
-          STATIONS, 
-          { INGREDIENT_NAMES, INGREDIENT_EMOJIS }
-        );
+      if (this.hudSyncCounter % 4 === 0) {
+        const stateKey = `${this.state.currentStation}-${this.state.heldIngredientIndex}-${this.state.sliceMode}-${this.state.panOn}-${Math.floor(this.state.panHeat*20)}-${this.state.ingredients.length}`;
+        if (stateKey !== this.lastStateKey) {
+          this.lastStateKey = stateKey;
+          updateHUD(
+            this.hud, 
+            this.state, 
+            {
+              onNavigate: (dir) => { this.state = GameLogic.navigateStation(this.state, dir); },
+              onToggleStove: () => { this.state = GameLogic.toggleStove(this.state); },
+              onEnterSliceMode: () => { this.state = GameLogic.enterSliceMode(this.state); },
+              onExitSliceMode: () => { this.state = GameLogic.exitSliceMode(this.state); },
+              onPerformSlice: () => {
+                const s = this.state;
+                const target = s.heldIngredientIndex !== -1
+                  ? s.heldIngredientIndex
+                  : s.ingredients.findIndex(i => i.active && i.stationIndex === 1);
+                if (target !== -1) {
+                  this.state = GameLogic.performSlice(s, target);
+                }
+              },
+              onSetSliceAngle: (a) => { this.state = GameLogic.setSliceAngle(this.state, a); },
+              onSpawnIngredient: (typeId) => {
+                this.state.selectedIngredientType = typeId;
+                this.state = GameLogic.spawnIngredient(this.state, typeId);
+              },
+              onDropIngredient: () => { this.state = GameLogic.dropIngredient(this.state); }
+            }, 
+            STATIONS, 
+            { INGREDIENT_NAMES, INGREDIENT_EMOJIS }
+          );
+        }
       }
 
       this.rafId = requestAnimationFrame(loop);

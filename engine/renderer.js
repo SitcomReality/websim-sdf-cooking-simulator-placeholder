@@ -14,33 +14,30 @@ export class Renderer {
     this.gl = createWebGLContext(canvas);
     this.prog = createProgram(this.gl, vertexShader, fragmentShader);
     this.buf = createFullscreenQuad(this.gl);
-    this.uniforms = buildUniformCache(this.gl, this.prog, [
-      'u_resolution',
-      'u_time',
-      'u_camAngle',
-      'u_station',
-      'u_stationBlend',
-      'u_ingredients[0]',
-      'u_ingredientExtra[0]',
-      'u_heldIngredient',
-      'u_heldDist',
-      'u_slicePlane',
-      'u_sliceMode',
-      'u_panHeat',
-      'a_position',
-    ]);
+    const uniformNames = [
+      'u_resolution', 'u_time', 'u_camAngle', 'u_station', 'u_stationBlend',
+      'u_heldIngredient', 'u_heldDist', 'u_slicePlane', 'u_sliceMode', 'u_panHeat'
+    ];
+    for (let i = 0; i < 8; i++) {
+      uniformNames.push(`u_ingredients[${i}]`);
+      uniformNames.push(`u_ingredientExtra[${i}]`);
+    }
+    this.uniforms = buildUniformCache(this.gl, this.prog, uniformNames);
+
+    this.ingData = new Float32Array(32);
+    this.extData = new Float32Array(32);
     this.rafId = 0;
     this.startTime = performance.now();
   }
 
   resize() {
-    const w = Math.floor(this.canvas.clientWidth * this.renderScale);
-    const h = Math.floor(this.canvas.clientHeight * this.renderScale);
+    const w = Math.floor(window.innerWidth * this.renderScale);
+    const h = Math.floor(window.innerHeight * this.renderScale);
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w;
       this.canvas.height = h;
+      this.gl.viewport(0, 0, w, h);
     }
-    this.gl.viewport(0, 0, w, h);
   }
 
   drawFrame(state) {
@@ -71,28 +68,30 @@ export class Renderer {
     const sp = state.slicePlane;
     gl.uniform4f(u['u_slicePlane'], sp[0], sp[1], sp[2], sp[3]);
 
-    const ingVec4 = new Array(32).fill(0);
-    const extVec4 = new Array(32).fill(0);
-    const ings = state.ingredients.slice(0, 8);
-    for (let i = 0; i < 8; i++) {
+    this.ingData.fill(0);
+    this.extData.fill(0);
+    const ings = state.ingredients;
+    const count = Math.min(ings.length, 8);
+    for (let i = 0; i < count; i++) {
       const ing = ings[i];
       if (ing && ing.active) {
-        ingVec4[i * 4 + 0] = ing.position[0];
-        ingVec4[i * 4 + 1] = ing.position[1];
-        ingVec4[i * 4 + 2] = ing.position[2];
-        ingVec4[i * 4 + 3] = ing.typeId;
-        extVec4[i * 4 + 0] = ing.cookLevel;
-        extVec4[i * 4 + 1] = ing.sliceT;
-        extVec4[i * 4 + 2] = ing.rotation;
-        extVec4[i * 4 + 3] = ing.scale;
+        const i4 = i * 4;
+        this.ingData[i4 + 0] = ing.position[0];
+        this.ingData[i4 + 1] = ing.position[1];
+        this.ingData[i4 + 2] = ing.position[2];
+        this.ingData[i4 + 3] = ing.typeId;
+        this.extData[i4 + 0] = ing.cookLevel;
+        this.extData[i4 + 1] = ing.sliceT;
+        this.extData[i4 + 2] = ing.rotation;
+        this.extData[i4 + 3] = ing.scale;
       }
     }
 
     for (let i = 0; i < 8; i++) {
-      const loc = gl.getUniformLocation(this.prog, `u_ingredients[${i}]`);
-      gl.uniform4fv(loc, ingVec4.slice(i * 4, i * 4 + 4));
-      const locE = gl.getUniformLocation(this.prog, `u_ingredientExtra[${i}]`);
-      gl.uniform4fv(locE, extVec4.slice(i * 4, i * 4 + 4));
+      const loc = u[`u_ingredients[${i}]`];
+      if (loc) gl.uniform4fv(loc, this.ingData.subarray(i * 4, i * 4 + 4));
+      const locE = u[`u_ingredientExtra[${i}]`];
+      if (locE) gl.uniform4fv(locE, this.extData.subarray(i * 4, i * 4 + 4));
     }
 
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);

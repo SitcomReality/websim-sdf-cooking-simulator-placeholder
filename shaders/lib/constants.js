@@ -5,7 +5,7 @@ export const constants = /* glsl */ `
 #define BENCH_THICK   0.18
 #define INF           1e10
 #define EPS           0.002
-#define MAX_STEPS     80
+#define MAX_STEPS     64
 #define MAX_DIST      18.0
 
 #define STATION_COUNT 5

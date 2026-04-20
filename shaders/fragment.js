@@ -52,7 +52,16 @@ void main() {
   }
   vec3 p = ro + rd * t, nor = calcNormal(p);
   float cook = 0.0;
-  for(int i=0; i<8; i++){ if(abs(u_ingredients[i].w - mat) < 0.1) { cook = u_ingredientExtra[i].x; break; } }
+  if (mat > 0.5) {
+    if (abs(u_ingredients[0].w - mat) < 0.1) cook = u_ingredientExtra[0].x;
+    else if (abs(u_ingredients[1].w - mat) < 0.1) cook = u_ingredientExtra[1].x;
+    else if (abs(u_ingredients[2].w - mat) < 0.1) cook = u_ingredientExtra[2].x;
+    else if (abs(u_ingredients[3].w - mat) < 0.1) cook = u_ingredientExtra[3].x;
+    else if (abs(u_ingredients[4].w - mat) < 0.1) cook = u_ingredientExtra[4].x;
+    else if (abs(u_ingredients[5].w - mat) < 0.1) cook = u_ingredientExtra[5].x;
+    else if (abs(u_ingredients[6].w - mat) < 0.1) cook = u_ingredientExtra[6].x;
+    else if (abs(u_ingredients[7].w - mat) < 0.1) cook = u_ingredientExtra[7].x;
+  }
   vec3 col = getMaterialColor(mat, p - floor(p), nor, cook, p);
   float diff = toonStep(max(dot(nor, normalize(vec3(0.4, 1.0, 0.3))), 0.0));
   float rim = smoothstep(0.3, 0.8, pow(max(dot(nor, normalize(vec3(-0.6, 0.4, -0.8))), 0.0), 3.0));

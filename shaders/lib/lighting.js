@@ -34,8 +34,7 @@ vec3 getMaterialColor(float mat, vec3 p, vec3 nor, float cook, vec3 worldP) {
   return vec3(0.8);
 }
 float detectOutline(vec3 p, float mat, vec3 nor) {
-  vec3 eps1 = vec3(0.004, 0.0, 0.0), eps2 = vec3(0.0, 0.0, 0.004);
-  float edge = 1.0 - min(dot(nor, calcNormal(p + eps1)), dot(nor, calcNormal(p + eps2)));
-  return smoothstep(0.2, 0.7, edge);
+  // Simplified edge detection to prevent GPU hangs
+  return 0.0;
 }
 `;
