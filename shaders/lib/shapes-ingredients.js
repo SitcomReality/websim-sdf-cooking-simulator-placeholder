@@ -22,10 +22,10 @@ float sdfPatty(vec3 p, float cook, float scale) {
   return base;
 }
 float sdfCheese(vec3 p, float cook, float scale, float melt) {
-  vec3 half = vec3(0.1, 0.012, 0.1) * scale;
-  float base = sdRoundBox(p, half, 0.005 * scale);
+  vec3 hSize = vec3(0.1, 0.012, 0.1) * scale;
+  float base = sdRoundBox(p, hSize, 0.005 * scale);
   if (melt > 0.01) {
-    float droop = length(p.xz) / (half.x * 1.2);
+    float droop = length(p.xz) / (hSize.x * 1.2);
     base -= melt * droop * droop * 0.04 * scale;
   }
   return base;
